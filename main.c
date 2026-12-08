@@ -12,6 +12,9 @@
 #define TEMP_ESQUERDA 50.0
 #define TEMP_DIREITA 50.0
 
+#define PASSOS_POR_VARREDURA 8
+#define FAIXAS_POR_THREAD 4
+
 double agora(void)
 {
     struct timespec ts;
@@ -43,18 +46,71 @@ void inicializar_placa(double *placa, int n, unsigned int semente)
     }
 }
 
-void aplicar_stencil(const double *atual, double *nova, int n)
+void calcular_linha(const double *acima, const double *linha, const double *abaixo, double *saida, int n)
 {
-#pragma omp parallel for
-    for (int i = 1; i < n - 1; i++)
-    {
-        const double *acima = &atual[(i - 1) * n];
-        const double *linha = &atual[i * n];
-        const double *abaixo = &atual[(i + 1) * n];
-        double *saida = &nova[i * n];
+    saida[0] = linha[0];
+    saida[n - 1] = linha[n - 1];
 
-        for (int j = 1; j < n - 1; j++)
-            saida[j] = (acima[j] + abaixo[j] + linha[j - 1] + linha[j + 1]) / 4.0;
+    for (int j = 1; j < n - 1; j++)
+        saida[j] = (acima[j] + abaixo[j] + linha[j - 1] + linha[j + 1]) / 4.0;
+}
+
+const double *linha_no_passo(const double *origem, const double *rascunho, int n, int passo, int i)
+{
+    if (passo == 0 || i == 0 || i == n - 1)
+        return &origem[i * n];
+
+    return &rascunho[((passo - 1) * 3 + i % 3) * n];
+}
+
+void avancar_faixa(const double *origem, double *destino, double *rascunho,
+                   int n, int passos, int inicio, int fim)
+{
+    for (int r = inicio - (passos - 1); r < fim + (passos - 1); r++)
+    {
+        for (int passo = 1; passo <= passos; passo++)
+        {
+            int i = r - (passo - 1);
+            int folga = passos - passo;
+
+            if (i < inicio - folga || i >= fim + folga || i < 1 || i > n - 2)
+                continue;
+
+            const double *acima = linha_no_passo(origem, rascunho, n, passo - 1, i - 1);
+            const double *linha = linha_no_passo(origem, rascunho, n, passo - 1, i);
+            const double *abaixo = linha_no_passo(origem, rascunho, n, passo - 1, i + 1);
+
+            double *saida = passo == passos
+                                ? &destino[i * n]
+                                : &rascunho[((passo - 1) * 3 + i % 3) * n];
+
+            calcular_linha(acima, linha, abaixo, saida, n);
+        }
+    }
+}
+
+int thread_atual(void)
+{
+#ifdef _OPENMP
+    return omp_get_thread_num();
+#else
+    return 0;
+#endif
+}
+
+void avancar(const double *atual, double *nova, double *rascunho, int n, int passos, int threads)
+{
+    size_t rascunho_por_thread = (size_t)(PASSOS_POR_VARREDURA - 1) * 3 * (size_t)n;
+    int faixas = threads * FAIXAS_POR_THREAD;
+
+#pragma omp parallel for schedule(dynamic)
+    for (int f = 0; f < faixas; f++)
+    {
+        int inicio = 1 + (n - 2) * f / faixas;
+        int fim = 1 + (n - 2) * (f + 1) / faixas;
+        double *meu_rascunho = &rascunho[(size_t)thread_atual() * rascunho_por_thread];
+
+        avancar_faixa(atual, nova, meu_rascunho, n, passos, inicio, fim);
     }
 }
 
@@ -89,8 +145,8 @@ int main(int argc, char *argv[])
     int n = atoi(argv[1]);
     int iteracoes = atoi(argv[2]);
     unsigned int semente = argc >= 4
-        ? (unsigned int)strtoul(argv[3], NULL, 10)
-        : (unsigned int)time(NULL);
+                               ? (unsigned int)strtoul(argv[3], NULL, 10)
+                               : (unsigned int)time(NULL);
     int threads = configurar_threads(argc == 5 ? atoi(argv[4]) : 0);
 
     if (n < 3 || iteracoes < 1)
@@ -100,13 +156,16 @@ int main(int argc, char *argv[])
     }
 
     size_t celulas = (size_t)n * (size_t)n;
+    size_t linhas_rascunho = (size_t)threads * (PASSOS_POR_VARREDURA - 1) * 3;
     double *atual = malloc(celulas * sizeof(double));
     double *nova = malloc(celulas * sizeof(double));
-    if (atual == NULL || nova == NULL)
+    double *rascunho = malloc((linhas_rascunho * (size_t)n + 1) * sizeof(double));
+    if (atual == NULL || nova == NULL || rascunho == NULL)
     {
         fprintf(stderr, "Erro: memoria insuficiente\n");
         free(atual);
         free(nova);
+        free(rascunho);
         return 1;
     }
 
@@ -114,9 +173,10 @@ int main(int argc, char *argv[])
     memcpy(nova, atual, celulas * sizeof(double));
 
     double inicio = agora();
-    for (int t = 0; t < iteracoes; t++)
+    for (int t = 0; t < iteracoes; t += PASSOS_POR_VARREDURA)
     {
-        aplicar_stencil(atual, nova, n);
+        int passos = iteracoes - t < PASSOS_POR_VARREDURA ? iteracoes - t : PASSOS_POR_VARREDURA;
+        avancar(atual, nova, rascunho, n, passos, threads);
 
         double *tmp = atual;
         atual = nova;
@@ -130,5 +190,6 @@ int main(int argc, char *argv[])
 
     free(atual);
     free(nova);
+    free(rascunho);
     return 0;
 }
