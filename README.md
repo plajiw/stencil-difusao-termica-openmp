@@ -7,7 +7,7 @@ Simulação de propagação de calor em uma placa 2D usando um stencil de 4 vizi
 
 ## Compilação
 
-O mesmo `main.c` gera as duas versões. Com `-fopenmp` os `#pragma omp` são ativados; sem a flag eles são ignorados e o programa é exatamente o sequencial.
+O mesmo `main.c` gera as duas versões. Com `-fopenmp` os `#pragma omp` são ativados; sem a flag eles são ignorados e o programa roda em uma única thread, mas já com a blocagem temporal descrita abaixo. A linha `sequencial` de [`resultados/openmp.csv`](resultados/openmp.csv) usa o código sequencial original, sem blocagem, disponível no histórico do git (commit `a88dfbd`).
 
 ```bash
 gcc -O3 -Wall -Wextra -Wno-unknown-pragmas main.c -o calor_seq   # sequencial
