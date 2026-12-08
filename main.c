@@ -1,123 +1,97 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
-/* Temperaturas fixas das bordas da placa */
-#define TEMP_BORDA_CIMA 100.0
-#define TEMP_BORDA_BAIXO 0.0
-#define TEMP_BORDA_ESQUERDA 50.0
-#define TEMP_BORDA_DIREITA 50.0
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
-/* Maior temperatura sorteada para o interior */
-#define TEMP_MAXIMA_INTERIOR 100
+#define TEMP_CIMA 100.0
+#define TEMP_BAIXO 0.0
+#define TEMP_ESQUERDA 50.0
+#define TEMP_DIREITA 50.0
 
-/* Quantidade de vizinhos usados na media (cima, baixo, esquerda, direita) */
-#define NUM_VIZINHOS 4.0
-
-/* Converte (linha, coluna) na posicao do vetor que guarda a matriz */
-int indice(int linha, int coluna, int n)
-{
-    return linha * n + coluna;
-}
-
-/* Retorna o tempo atual em segundos */
 double agora(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return ts.tv_sec + ts.tv_nsec / 1e9;
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-/* Preenche a matriz: bordas fixas e interior aleatorio */
-void gerar_matriz(double *placa, int n, unsigned int semente)
+void inicializar_placa(double *placa, int n, unsigned int semente)
 {
     srand(semente);
     for (int i = 0; i < n; i++)
     {
         for (int j = 0; j < n; j++)
         {
-            int pos = indice(i, j, n);
-
+            double valor;
             if (i == 0)
-            {
-                placa[pos] = TEMP_BORDA_CIMA;
-            }
+                valor = TEMP_CIMA;
             else if (i == n - 1)
-            {
-                placa[pos] = TEMP_BORDA_BAIXO;
-            }
+                valor = TEMP_BAIXO;
             else if (j == 0)
-            {
-                placa[pos] = TEMP_BORDA_ESQUERDA;
-            }
+                valor = TEMP_ESQUERDA;
             else if (j == n - 1)
-            {
-                placa[pos] = TEMP_BORDA_DIREITA;
-            }
+                valor = TEMP_DIREITA;
             else
-            {
-                placa[pos] = rand() % (TEMP_MAXIMA_INTERIOR + 1);
-            }
+                valor = rand() % 101;
+
+            placa[i * n + j] = valor;
         }
     }
 }
 
-/* Uma iteracao: cada celula interna vira a media dos 4 vizinhos */
-void passo_simulacao(const double *atual, double *nova, int n)
+void aplicar_stencil(const double *atual, double *nova, int n)
 {
+#pragma omp parallel for
     for (int i = 1; i < n - 1; i++)
     {
-        for (int j = 1; j < n - 1; j++)
-        {
-            double cima = atual[indice(i - 1, j, n)];
-            double baixo = atual[indice(i + 1, j, n)];
-            double esquerda = atual[indice(i, j - 1, n)];
-            double direita = atual[indice(i, j + 1, n)];
+        const double *acima = &atual[(i - 1) * n];
+        const double *linha = &atual[i * n];
+        const double *abaixo = &atual[(i + 1) * n];
+        double *saida = &nova[i * n];
 
-            nova[indice(i, j, n)] = (cima + baixo + esquerda + direita) / NUM_VIZINHOS;
-        }
+        for (int j = 1; j < n - 1; j++)
+            saida[j] = (acima[j] + abaixo[j] + linha[j - 1] + linha[j + 1]) / 4.0;
     }
 }
 
-/* Troca as matrizes: a nova vira a atual na proxima iteracao */
-void trocar_matrizes(double **atual, double **nova)
-{
-    double *tmp = *atual;
-    *atual = *nova;
-    *nova = tmp;
-}
-
-/* Soma todos os valores (serve para conferir o resultado) */
-double somar(const double *placa, int n)
+double somar_placa(const double *placa, size_t celulas)
 {
     double soma = 0.0;
-    for (int k = 0; k < n * n; k++)
-    {
+    for (size_t k = 0; k < celulas; k++)
         soma += placa[k];
-    }
     return soma;
+}
+
+int configurar_threads(int pedidas)
+{
+#ifdef _OPENMP
+    int threads = pedidas > 0 ? pedidas : omp_get_num_procs();
+    omp_set_num_threads(threads);
+    return threads;
+#else
+    (void)pedidas;
+    return 1;
+#endif
 }
 
 int main(int argc, char *argv[])
 {
-    if (argc != 3 && argc != 4)
+    if (argc < 3 || argc > 5)
     {
-        fprintf(stderr, "Uso: %s <N> <T> [semente]\n", argv[0]);
+        fprintf(stderr, "Uso: %s <N> <T> [semente] [threads]\n", argv[0]);
         return 1;
     }
 
-    int n = atoi(argv[1]);         /* tamanho da matriz N x N */
-    int iteracoes = atoi(argv[2]); /* quantas iteracoes rodar */
-
-    unsigned int semente;
-    if (argc == 4)
-    {
-        semente = (unsigned int)strtoul(argv[3], NULL, 10);
-    }
-    else
-    {
-        semente = (unsigned int)time(NULL);
-    }
+    int n = atoi(argv[1]);
+    int iteracoes = atoi(argv[2]);
+    unsigned int semente = argc >= 4
+        ? (unsigned int)strtoul(argv[3], NULL, 10)
+        : (unsigned int)time(NULL);
+    int threads = configurar_threads(argc == 5 ? atoi(argv[4]) : 0);
 
     if (n < 3 || iteracoes < 1)
     {
@@ -125,8 +99,9 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    double *atual = malloc(n * n * sizeof(double));
-    double *nova = malloc(n * n * sizeof(double));
+    size_t celulas = (size_t)n * (size_t)n;
+    double *atual = malloc(celulas * sizeof(double));
+    double *nova = malloc(celulas * sizeof(double));
     if (atual == NULL || nova == NULL)
     {
         fprintf(stderr, "Erro: memoria insuficiente\n");
@@ -135,20 +110,23 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    gerar_matriz(atual, n, semente);
-    gerar_matriz(nova, n, semente);
+    inicializar_placa(atual, n, semente);
+    memcpy(nova, atual, celulas * sizeof(double));
 
     double inicio = agora();
     for (int t = 0; t < iteracoes; t++)
     {
-        passo_simulacao(atual, nova, n);
-        trocar_matrizes(&atual, &nova);
+        aplicar_stencil(atual, nova, n);
+
+        double *tmp = atual;
+        atual = nova;
+        nova = tmp;
     }
     double fim = agora();
 
-    printf("N=%d  T=%d  semente=%u\n", n, iteracoes, semente);
+    printf("N=%d  T=%d  semente=%u  threads=%d\n", n, iteracoes, semente, threads);
     printf("Tempo: %.4f segundos\n", fim - inicio);
-    printf("Soma final: %.6f\n", somar(atual, n));
+    printf("Soma final: %.6f\n", somar_placa(atual, celulas));
 
     free(atual);
     free(nova);

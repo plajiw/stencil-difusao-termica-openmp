@@ -1,0 +1,14 @@
+versao,n,iteracoes,semente,threads,tempo_s,speedup,eficiencia,soma_final,compilador,flags,cpu,data
+sequencial,1000,500,42,1,0.9784,1.00,1.00,49993567.929050,gcc 13.3.0,-O3,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,1000,500,42,1,0.8593,1.14,1.14,49993567.929050,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,1000,500,42,2,0.8340,1.17,0.59,49993567.929050,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,1000,500,42,4,0.8558,1.14,0.29,49993567.929050,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,1000,500,42,8,2.6575,0.37,0.05,49993567.929050,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+sequencial,2000,1000,42,1,7.7182,1.00,1.00,199976345.114830,gcc 13.3.0,-O3,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,2000,1000,42,1,6.9667,1.11,1.11,199976345.114830,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,2000,1000,42,2,6.6314,1.16,0.58,199976345.114830,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,2000,1000,42,4,6.9268,1.11,0.28,199976345.114830,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,2000,1000,42,8,11.4143,0.68,0.08,199976345.114830,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+sequencial,4000,2000,42,1,57.0084,1.00,1.00,799944707.176733,gcc 13.3.0,-O3,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,4000,2000,42,1,57.2037,1.00,1.00,799944707.176733,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
+openmp,4000,2000,42,2,57.8206,0.99,0.49,799944707.176733,gcc 13.3.0,-O3 -fopenmp,Intel Core i5-8265U @ 1.60GHz,2026-12-07
